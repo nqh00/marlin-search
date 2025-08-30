@@ -1,47 +1,67 @@
 import { Express, Request, Response } from "express";
+import cors from 'cors';
 import { authenticateToken } from "./middleware";
 import { scrapeJellyfin } from "./jellyfin";
 import { client } from "./meilisearch";
-import { INDEX_NAME } from "./config";
+import { JELLYFIN_URL, INDEX_NAME } from "./config";
 import { logger } from "./logger";
 
 export const setupRoutes = (app: Express) => {
-  app.get("/up", async (req: Request, res: Response) => {
-    res.sendStatus(200);
+  // CORS configuration
+  const corsOptions = {
+      origin: [
+          JELLYFIN_URL,           // Actual Jellyfin URL
+          'http://localhost:8080' // For local development
+      ],
+      credentials: false,
+      methods: ['GET', 'POST', 'OPTIONS'],
+      allowedHeaders: ['authorization', 'content-type', 'accept'],
+      optionsSuccessStatus: 200 // For legacy browser support
+  };
+
+  // Apply CORS middleware
+  app.use(cors(corsOptions));
+
+  app.get("/up",
+    authenticateToken,
+    async (req: Request, res: Response) => {
+      res.sendStatus(200);
   });
 
-  app.get("/search", async (req: Request, res: Response) => {
-    const query = req.query.q as string;
-    let includeItemTypes = req.query.includeItemTypes;
+  app.get("/search",
+    authenticateToken,
+    async (req: Request, res: Response) => {
+      const query = req.query.q as string;
+      let includeItemTypes = req.query.includeItemTypes;
 
-    if (!query) {
-      return res.status(400).json({ error: "No query provided" });
-    }
+      if (!query) {
+        return res.status(400).json({ error: "No query provided" });
+      }
 
-    // Ensure includeItemTypes is an array
-    if (typeof includeItemTypes === "string") {
-      includeItemTypes = [includeItemTypes];
-    } else if (!Array.isArray(includeItemTypes)) {
-      includeItemTypes = [];
-    }
+      // Ensure includeItemTypes is an array
+      if (typeof includeItemTypes === "string") {
+        includeItemTypes = [includeItemTypes];
+      } else if (!Array.isArray(includeItemTypes)) {
+        includeItemTypes = [];
+      }
 
-    const filterQuery =
-      includeItemTypes.length > 0
-        ? includeItemTypes.map((type) => `Type = '${type}'`).join(" OR ")
-        : "";
+      const filterQuery =
+        includeItemTypes.length > 0
+          ? includeItemTypes.map((type) => `Type = '${type}'`).join(" OR ")
+          : "";
 
-    try {
-      const index = client.index(INDEX_NAME);
-      const searchResults = await index.search(
-        query,
-        filterQuery ? { filter: filterQuery } : {}
-      );
-      const ids = searchResults.hits.map((hit: any) => hit.Id);
-      res.json({ ids });
-    } catch (error: any) {
-      logger.error(`MeiliSearch error during search: ${error.message}`);
-      res.status(500).json({ error: "An error occurred during the search" });
-    }
+      try {
+        const index = client.index(INDEX_NAME);
+        const searchResults = await index.search(
+          query,
+          filterQuery ? { filter: filterQuery } : {}
+        );
+        const ids = searchResults.hits.map((hit: any) => hit.Id);
+        res.json({ ids });
+      } catch (error: any) {
+        logger.error(`MeiliSearch error during search: ${error.message}`);
+        res.status(500).json({ error: "An error occurred during the search" });
+      }
   });
 
   app.post(

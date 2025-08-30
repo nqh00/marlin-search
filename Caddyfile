@@ -1,0 +1,3 @@
+yourdomain.com {
+    reverse_proxy marlin-search-indexer:5000
+}
